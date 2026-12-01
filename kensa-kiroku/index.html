@@ -519,6 +519,17 @@
   </div>
 </div>
 
+<div class="modalOverlay" id="confirmModalOverlay" hidden>
+  <div class="modalBox">
+    <div class="modalTitle" id="confirmModalTitle"></div>
+    <div class="modalMsg" id="confirmModalMsg"></div>
+    <div class="modalActions">
+      <button class="btn btn-ghost" id="confirmModalCancel">キャンセル</button>
+      <button class="btn btn-accent" id="confirmModalOk">OK</button>
+    </div>
+  </div>
+</div>
+
 <script>
 // 検査記録ポータル 本番GASデプロイURL（JSON API）
 var GAS_URL = 'https://script.google.com/a/macros/nishikaru.co.jp/s/AKfycbw1G-JzrDNjs1nzm67WDZFis2252Ir2g4Q8QNLHIpsIN1Ell-1ZWnDu_e8h_zEoALmn/exec';
@@ -732,6 +743,30 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
       }
       function onOk(){ cleanup(input.value); }
       function onCancel(){ cleanup(null); }
+      okBtn.addEventListener('click', onOk);
+      cancelBtn.addEventListener('click', onCancel);
+    });
+  }
+
+  // 確認ダイアログ（ブラウザ標準のconfirm()の代わり。見た目が崩れたり一部の環境で
+  // 表示位置がおかしくなったりするconfirm()をやめ、他のモーダルと同じ見た目に統一する。
+  // 2026-12-01、承認依頼の誤送信防止をきっかけに新設し、既存のconfirm()も全て置き換えた）
+  function askConfirm(title, message, okLabel){
+    return new Promise(function(resolve){
+      var overlay = document.getElementById('confirmModalOverlay');
+      document.getElementById('confirmModalTitle').textContent = title;
+      document.getElementById('confirmModalMsg').textContent = message;
+      var okBtn = document.getElementById('confirmModalOk'), cancelBtn = document.getElementById('confirmModalCancel');
+      okBtn.textContent = okLabel || 'OK';
+      overlay.hidden = false;
+      function cleanup(val){
+        overlay.hidden = true;
+        okBtn.removeEventListener('click', onOk);
+        cancelBtn.removeEventListener('click', onCancel);
+        resolve(val);
+      }
+      function onOk(){ cleanup(true); }
+      function onCancel(){ cleanup(false); }
       okBtn.addEventListener('click', onOk);
       cancelBtn.addEventListener('click', onCancel);
     });
@@ -1257,23 +1292,25 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
   document.getElementById('toCreateZuban').addEventListener('click', function(){
     // 検索欄に入力済みの図番がそのまま既存・近い名前とぶつかる場合は、作成画面を開く前に
     // ここで警告する（項目を入力してから保存時に気づくと時間が無駄になるため、2026-11-13）
-    if(!zubanDuplicateOk_(document.getElementById('zuSearch').value.trim())) return;
-    document.getElementById('new-step-search').hidden = true;
-    document.getElementById('new-step-create').hidden = false;
-    document.getElementById('newZubanNo').disabled = false;
-    document.getElementById('newZubanNo').value = '';
-    document.getElementById('newZubanCustomer').value = '';
-    document.getElementById('newZubanName').value = '';
-    document.getElementById('newZubanMaterial').value = '';
-    document.getElementById('newZubanProcess').value = '';
-    document.getElementById('newZubanNote').value = '';
-    document.getElementById('tmplItemsBody').innerHTML = '';
-    addTemplateRow('φ0.02 A', '—', '—', 'M');
-    addTemplateRow('', '', '', '');
-    addTemplateRow('', '', '', '');
-    // 図番資料は図番の保存先が決まってから添付できる仕組みのため、新規作成中は隠す
-    // （保存すると図番ページ経由の編集に切り替わり、そこから添付できるようになる）
-    document.getElementById('zubanSendAttachCard').hidden = true;
+    zubanDuplicateOk_(document.getElementById('zuSearch').value.trim()).then(function(ok){
+      if(!ok) return;
+      document.getElementById('new-step-search').hidden = true;
+      document.getElementById('new-step-create').hidden = false;
+      document.getElementById('newZubanNo').disabled = false;
+      document.getElementById('newZubanNo').value = '';
+      document.getElementById('newZubanCustomer').value = '';
+      document.getElementById('newZubanName').value = '';
+      document.getElementById('newZubanMaterial').value = '';
+      document.getElementById('newZubanProcess').value = '';
+      document.getElementById('newZubanNote').value = '';
+      document.getElementById('tmplItemsBody').innerHTML = '';
+      addTemplateRow('φ0.02 A', '—', '—', 'M');
+      addTemplateRow('', '', '', '');
+      addTemplateRow('', '', '', '');
+      // 図番資料は図番の保存先が決まってから添付できる仕組みのため、新規作成中は隠す
+      // （保存すると図番ページ経由の編集に切り替わり、そこから添付できるようになる）
+      document.getElementById('zubanSendAttachCard').hidden = true;
+    });
   });
   // 既存の図番のテンプレートを編集する（図番ページの「✎テンプレートを編集する」から）
   function openTemplateEditorForZuban(info){
@@ -1339,18 +1376,19 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
   // 図番が完全一致・近い名前（工程違いの可能性）のどちらかで既存とぶつかっていないか調べる。
   // ぶつかっていなければtrue。完全一致は上書き事故を防ぐため作成そのものをブロックしてfalseを
   // 返し、「図番 部品①」のような近い名前は確認ダイアログの結果（続行するか）を返す
-  // （2026-11-13、H02-006200Bのテンプレート重複を踏まえた対応）
+  // （2026-11-13、H02-006200Bのテンプレート重複を踏まえた対応）。2026-12-01、confirm()を
+  // askConfirm()へ置き換えたのに伴い戻り値をPromise<boolean>に変更
   function zubanDuplicateOk_(zuban){
-    if(!zuban) return true;
+    if(!zuban) return Promise.resolve(true);
     if(allZubanNames.indexOf(zuban) >= 0){
       toast('図番「' + zuban + '」は既にテンプレートがあります。図番ページの「✎テンプレートを編集する」から編集してください。');
-      return false;
+      return Promise.resolve(false);
     }
     var siblings = allZubanNames.filter(function(n){ return n.indexOf(zuban + ' ') === 0; });
     if(siblings.length){
-      return confirm('図番「' + zuban + '」に似た名前のテンプレートが既にあります（' + siblings.join('、') + '）。\n別の図番として本当に作成しますか？');
+      return askConfirm('似た名前のテンプレートがあります', '図番「' + zuban + '」に似た名前のテンプレートが既にあります（' + siblings.join('、') + '）。\n別の図番として本当に作成しますか？', '作成する');
     }
-    return true;
+    return Promise.resolve(true);
   }
   // 保存を押すまで待つと項目入力の時間が無駄になるため、図番欄から離れた時点で先に
   // チェックする（確認・警告のみ。ここで中止しても項目欄はそのまま残る）。既存図番の編集時は
@@ -1362,26 +1400,29 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
   document.getElementById('saveTmpl').addEventListener('click', function(){
     var zuban = document.getElementById('newZubanNo').value.trim();
     if(!zuban){ toast('図番を入力してください'); return; }
-    if(!document.getElementById('newZubanNo').disabled && !zubanDuplicateOk_(zuban)) return;
-    var items = [];
-    document.querySelectorAll('#tmplItemsBody tr').forEach(function(tr){
-      var baseEl = tr.querySelector('.tmplBaseInput');
-      var ins = tr.querySelectorAll('input[type=text]');
-      items.push({ base: baseEl ? baseEl.value : '', max: ins[0].value, min: ins[1].value, method: ins[2].value, remark: ins[3].value, id: tr.dataset.itemId });
+    var dupCheck = document.getElementById('newZubanNo').disabled ? Promise.resolve(true) : zubanDuplicateOk_(zuban);
+    dupCheck.then(function(ok){
+      if(!ok) return;
+      var items = [];
+      document.querySelectorAll('#tmplItemsBody tr').forEach(function(tr){
+        var baseEl = tr.querySelector('.tmplBaseInput');
+        var ins = tr.querySelectorAll('input[type=text]');
+        items.push({ base: baseEl ? baseEl.value : '', max: ins[0].value, min: ins[1].value, method: ins[2].value, remark: ins[3].value, id: tr.dataset.itemId });
+      });
+      run('saveZubanTemplate', {
+        zuban: zuban, customer: document.getElementById('newZubanCustomer').value, name: document.getElementById('newZubanName').value,
+        material: document.getElementById('newZubanMaterial').value, process: document.getElementById('newZubanProcess').value,
+        defaultNote: document.getElementById('newZubanNote').value, items: items
+      }).then(function(){
+        toast('図番 '+zuban+' のテンプレートを保存しました。');
+        if(state.returnToInspectAfterTmpl && state.inspect && state.inspect.zuban === zuban){
+          state.returnToInspectAfterTmpl = false;
+          returnToInspectAfterTemplateSave_(zuban);
+          return;
+        }
+        state.returnToInspect = false; openZubanPage(zuban);
+      }).catch(errToast);
     });
-    run('saveZubanTemplate', {
-      zuban: zuban, customer: document.getElementById('newZubanCustomer').value, name: document.getElementById('newZubanName').value,
-      material: document.getElementById('newZubanMaterial').value, process: document.getElementById('newZubanProcess').value,
-      defaultNote: document.getElementById('newZubanNote').value, items: items
-    }).then(function(){
-      toast('図番 '+zuban+' のテンプレートを保存しました。');
-      if(state.returnToInspectAfterTmpl && state.inspect && state.inspect.zuban === zuban){
-        state.returnToInspectAfterTmpl = false;
-        returnToInspectAfterTemplateSave_(zuban);
-        return;
-      }
-      state.returnToInspect = false; openZubanPage(zuban);
-    }).catch(errToast);
   });
   // 検査入力画面からテンプレートを編集・保存した場合はそのまま検査入力画面へ戻る。
   // 項目が変わっている可能性があるため、保存直後の最新テンプレートで表を組み直す。
@@ -1551,11 +1592,13 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
         });
         row.querySelector('.qlEditBtn').addEventListener('click', function(){ openQlForm_(q['投稿ID'], q['内容'], shared, q['写真URL']); });
         row.querySelector('.qlDeleteBtn').addEventListener('click', function(){
-          if(!confirm('この品質情報を削除しますか？この操作は取り消せません。')) return;
-          run('deleteQualityLog', q['投稿ID']).then(function(){
-            toast('削除しました。');
-            openZubanPage(state.zubanPage.zuban);
-          }).catch(errToast);
+          askConfirm('品質情報の削除', 'この品質情報を削除しますか？この操作は取り消せません。', '削除する').then(function(ok){
+            if(!ok) return;
+            run('deleteQualityLog', q['投稿ID']).then(function(){
+              toast('削除しました。');
+              openZubanPage(state.zubanPage.zuban);
+            }).catch(errToast);
+          });
         });
         qlBox.appendChild(row);
       });
@@ -1631,9 +1674,11 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
       img.onerror = function(){ img.replaceWith(document.createTextNode('📷')); };
       wrap.appendChild(img);
       wrap.addEventListener('click', function(){
-        if(!confirm('この写真を添付から外しますか？（画像自体は削除されません）')) return;
-        state.qlPhotoUrls.splice(i, 1);
-        renderQlPhotoThumbs_();
+        askConfirm('写真を外す', 'この写真を添付から外しますか？（画像自体は削除されません）', '外す').then(function(ok){
+          if(!ok) return;
+          state.qlPhotoUrls.splice(i, 1);
+          renderQlPhotoThumbs_();
+        });
       });
       box.appendChild(wrap);
     });
@@ -2148,11 +2193,13 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
         del.type = 'button'; del.className = 'rmBtn'; del.title = '削除';
         del.textContent = '🗑️';
         del.addEventListener('click', function(){
-          if(!confirm('この成績書を削除しますか？')) return;
-          run('deleteCertificate', state.inspect.recordId, a.fileId).then(function(){
-            state.inspect.attachments = (state.inspect.attachments || []).filter(function(x){ return x.fileId !== a.fileId; });
-            renderCertList_(state.inspect.attachments);
-          }).catch(errToast);
+          askConfirm('成績書の削除', 'この成績書を削除しますか？', '削除する').then(function(ok){
+            if(!ok) return;
+            run('deleteCertificate', state.inspect.recordId, a.fileId).then(function(){
+              state.inspect.attachments = (state.inspect.attachments || []).filter(function(x){ return x.fileId !== a.fileId; });
+              renderCertList_(state.inspect.attachments);
+            }).catch(errToast);
+          });
         });
         row.appendChild(del);
       } else {
@@ -2235,8 +2282,10 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
         del.type = 'button'; del.className = 'rmBtn'; del.title = '削除';
         del.textContent = '🗑️';
         del.addEventListener('click', function(){
-          if(!confirm('この資料を削除しますか？')) return;
-          onDelete(a);
+          askConfirm('資料の削除', 'この資料を削除しますか？', '削除する').then(function(ok){
+            if(!ok) return;
+            onDelete(a);
+          });
         });
         row.appendChild(del);
       }
@@ -2707,24 +2756,32 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
   document.getElementById('saveDraftBtn').addEventListener('click', function(){
     if(!state.inspect){ go('home'); return; }
     var payload = collectInspectPayload_();
-    if(detectSuspiciousDrop_(payload.items.length)){
-      if(!confirm('⚠ 実測値が大幅に減っています（前回保存時: ' + state.inspect.lastGoodFilledCount + '件 → 今回: ' + payload.items.length + '件）。\n何らかの不具合で消えている可能性があります。このまま保存すると元のデータは失われます。本当に保存しますか？')) return;
+    function doSaveDraft_(){
+      saveDraftRecord_(payload, run).then(function(res){
+        state.inspect.recordId = res.recordId;
+        state.inspect.lastGoodFilledCount = payload.items.length;
+        state.inspect.dataLossSuspected = false;
+        toast('下書きを保存しました。');
+      }).catch(errToast);
     }
-    saveDraftRecord_(payload, run).then(function(res){
-      state.inspect.recordId = res.recordId;
-      state.inspect.lastGoodFilledCount = payload.items.length;
-      state.inspect.dataLossSuspected = false;
-      toast('下書きを保存しました。');
-    }).catch(errToast);
+    if(detectSuspiciousDrop_(payload.items.length)){
+      askConfirm('⚠ 実測値が大幅に減っています', '前回保存時: ' + state.inspect.lastGoodFilledCount + '件 → 今回: ' + payload.items.length + '件。\n何らかの不具合で消えている可能性があります。このまま保存すると元のデータは失われます。本当に保存しますか？', '保存する').then(function(ok){
+        if(ok) doSaveDraft_();
+      });
+      return;
+    }
+    doSaveDraft_();
   });
   document.getElementById('deleteDraftBtn').addEventListener('click', function(){
     if(!state.inspect || !state.inspect.recordId) return;
-    if(!confirm('この下書きを削除しますか？この操作は取り消せません。')) return;
-    run('deleteDraftRecord', state.inspect.recordId).then(function(){
-      toast('下書きを削除しました。');
-      state.inspect = null;
-      go('home');
-    }).catch(errToast);
+    askConfirm('下書きの削除', 'この下書きを削除しますか？この操作は取り消せません。', '削除する').then(function(ok){
+      if(!ok) return;
+      run('deleteDraftRecord', state.inspect.recordId).then(function(){
+        toast('下書きを削除しました。');
+        state.inspect = null;
+        go('home');
+      }).catch(errToast);
+    });
   });
   // 数分おきの自動保存。通信中オーバーレイは手動操作のときだけで良いので、busyOverlayを
   // 出さない静かな呼び出し（runSilent）を使う。画面を離れていたり閲覧・承認確認モードの
@@ -2787,16 +2844,44 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
       return;
     }
     var payload = collectInspectPayload_();
-    if(detectSuspiciousDrop_(payload.items.length)){
-      if(!confirm('⚠ 実測値が大幅に減っています（前回保存時: ' + state.inspect.lastGoodFilledCount + '件 → 今回: ' + payload.items.length + '件）。\n何らかの不具合で消えている可能性があります。このまま送信すると元のデータは失われます。本当に送信しますか？')) return;
+    var sendBtnLabel = document.getElementById('sendApproval').textContent;
+
+    function doSendApproval_(){
+      payload.approverName = document.getElementById('approverSelect').value;
+      run('saveInspectionRecord', payload, '承認待ち').then(function(){
+        state.inspect.dirty = false;
+        state.inspect.lastGoodFilledCount = payload.items.length;
+        toast('承認依頼を送信しました。');
+        go('home');
+      }).catch(errToast);
     }
-    payload.approverName = document.getElementById('approverSelect').value;
-    run('saveInspectionRecord', payload, '承認待ち').then(function(){
-      state.inspect.dirty = false;
-      state.inspect.lastGoodFilledCount = payload.items.length;
-      toast('承認依頼を送信しました。');
-      go('home');
-    }).catch(errToast);
+    // 実測値消失事故（2026-11-20）の再発防止チェック。確認後に送信する
+    function checkDataLossThenSend_(){
+      if(detectSuspiciousDrop_(payload.items.length)){
+        askConfirm('⚠ 実測値が大幅に減っています', '前回保存時: ' + state.inspect.lastGoodFilledCount + '件 → 今回: ' + payload.items.length + '件。\n何らかの不具合で消えている可能性があります。このまま送信すると元のデータは失われます。本当に送信しますか？', '送信する').then(function(ok){
+          if(ok) doSendApproval_();
+        });
+        return;
+      }
+      doSendApproval_();
+    }
+    // ミルシートが「必要」の図番だけ、添付済みかの確認を挟む（2026-12-01新設。システム側で
+    // 添付の有無を機械的に確認する手段が無い〈ミルシートは専用の添付欄を持たない〉ため、
+    // 本人への最終確認として出す）
+    function checkMillSheetThenSend_(){
+      if(sp['ミルシート'] === '必要'){
+        askConfirm('ミルシートの確認', 'この図番は出荷仕様で「ミルシート：必要」と設定されています。\nミルシートの準備・添付はできていますか？', '添付した').then(function(ok){
+          if(ok) checkDataLossThenSend_();
+        });
+        return;
+      }
+      checkDataLossThenSend_();
+    }
+    // 誤って押してしまう事故の防止（2026-12-01新設）。承認依頼は検査員の手を離れる
+    // 操作のため、ここで一度確認を挟む
+    askConfirm('承認依頼の送信確認', '入力内容に間違いがないか確認の上、送信してください。', sendBtnLabel).then(function(ok){
+      if(ok) checkMillSheetThenSend_();
+    });
   });
 
   /* ---------- 承認待ち ---------- */

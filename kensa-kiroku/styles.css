@@ -382,6 +382,7 @@ input:disabled, select:disabled, textarea:disabled{background:var(--bg); color:v
 }
 .modalBox{background:var(--surface); border-radius:12px; padding:20px; width:100%; max-width:420px; box-shadow:var(--shadow); display:flex; flex-direction:column; gap:12px}
 .modalTitle{font-size:14px; font-weight:700}
+.modalMsg{font-size:13px; line-height:1.65; color:var(--ink-dim); white-space:pre-wrap}
 .modalBox textarea{
   font:inherit; font-size:14px; padding:11px 12px; border-radius:7px; border:1px solid var(--border-strong);
   background:var(--paper); color:var(--ink); width:100%; resize:vertical;
