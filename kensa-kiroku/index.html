@@ -1227,6 +1227,15 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
     var nominal = nominalTol(text.slice(0, m.index));
     return isoFitTol_(m[1], nominal);
   }
+  // 幾何公差（⏤⏥○⌭⌖◎⌯⊥↗⌰）・面粗度（仕上げ記号∇）・ネジ呼び（Mに数字が続く、例:M3、M3×0.5）は
+  // 通常の長さ寸法とは公差の考え方が違うため、基準値から公差MAX・MINを自動では入れない対象とする
+  // （手動入力はこれまで通り可能。2026-12-06）
+  var TMPL_NO_AUTO_TOL_SYMBOLS_ = '⏤⏥○⌭⌖◎⌯⊥↗⌰∇';
+  function tmplSkipAutoTol_(baseText){
+    var s = String(baseText || '');
+    for(var i=0;i<TMPL_NO_AUTO_TOL_SYMBOLS_.length;i++){ if(s.indexOf(TMPL_NO_AUTO_TOL_SYMBOLS_[i]) >= 0) return true; }
+    return /M\d/.test(s);
+  }
   // 公差MAX・MINは必ず+かーを付ける（符号無しの数字を入れたらblur時に自動で補う。MAX等の特殊表記はそのまま）
   function ensureTolSign_(input, defaultSign){
     var v = input.value.trim();
@@ -1265,6 +1274,7 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
     minInput.addEventListener('input', function(){ tolAuto = false; });
     baseInput.addEventListener('blur', function(){
       if(!tolAuto) return;
+      if(tmplSkipAutoTol_(baseInput.value)) return;
       var fit = isoFitTolFromText_(baseInput.value);
       if(fit){ maxInput.value = fit.max; minInput.value = fit.min; return; }
       var tol = jisGeneralTol_(nominalTol(baseInput.value));
