@@ -1874,7 +1874,7 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
   var LOT_SAMPLE_TABLE = [[20,2],[50,3],[100,5],[300,10]];
   var DEFAULT_SAMPLE_COUNT = 2;
   // H02-003700Bは抜取数の値に関係なく、検査入力画面の実測値欄を常に15個表示する（図番専用の例外対応、2026-11-11）
-  var ZUBAN_FIXED_SAMPLE_COLS_ = { 'H02-003700B': 15 };
+  var ZUBAN_FIXED_SAMPLE_COLS_ = { 'H02-003700B': 15, 'H02-006200B ◎0.2': 15 };
   function sampleColsForZuban_(zuban, count){ return ZUBAN_FIXED_SAMPLE_COLS_[zuban] || count; }
   function sampleCountForLot_(lotCount){
     var n = parseInt(lotCount, 10);
