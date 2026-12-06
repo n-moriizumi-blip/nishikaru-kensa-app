@@ -253,13 +253,20 @@ td.meas-cell.ng{background:var(--fail-soft)}
 td.meas-cell.ng input.meas{border-color:var(--fail); color:var(--fail); font-weight:700}
 .tbl-wrap{overflow-x:auto; border:1px solid var(--border); border-radius:10px}
 
-/* 見出し行（№〜サンプル番号すべて）は縦スクロールしても常に見えるよう上端に固定する（2026-11-06）。
-   overflow-x:autoと組み合わせるとoverflow-yも実質autoとして扱われる仕様があり、.tbl-wrap自体に
-   高さの上限が無いと「スクロールしないコンテナ」がposition:stickyの基準になってしまい、
-   全く固定されない結果になる（最初の実装で発覚）。そのため検査入力の表だけ高さを決め、
-   表の中でスクロールする方式にする（テンプレート編集側は対象外、#inspectItemsCardのみ） */
-#inspectItemsCard .tbl-wrap{max-height:80vh; overflow-y:auto}
-table.items thead th{ position:sticky; top:0; z-index:4 }
+/* 見出し行（№〜サンプル番号すべて）は、本体の表（#itemsBodyWrap）の中にthead として
+   置くのではなく、別の「見出し専用の表」（#itemsHeadWrap）として外に出し、ページ本体の
+   スクロールに対してposition:stickyで固定する（2026-12-06）。以前はthead自体を本体の表の
+   中に入れてposition:stickyにしていたが、横スクロール用にoverflow-x:autoを効かせると
+   仕様上overflow-yも実質autoとして扱われてしまい、.tbl-wrap自体がスクロール領域になって
+   ページ全体のスクロールには追従できなかった（2026-11-06時点の実装、全体を内側スクロール
+   させる方式で回避していた）。見出し表と本体表の横スクロール位置はJSで同期する（index.html参照） */
+#inspectItemsCard .tbl-wrap-head{
+  position:sticky; top:0; z-index:5; overflow:hidden; background:var(--surface);
+  border:1px solid var(--border); border-bottom:none; border-radius:10px 10px 0 0;
+  box-shadow:0 2px 6px rgba(28,20,8,.10);
+}
+#inspectItemsCard .tbl-wrap-head table.items{ margin:0 }
+#inspectItemsCard .tbl-wrap{ border-top:none; border-radius:0 0 10px 10px }
 
 /* №〜測定方法の5列は横スクロールしても固定表示 */
 table.items th:nth-child(-n+5), table.items td:nth-child(-n+5){

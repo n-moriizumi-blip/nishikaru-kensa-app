@@ -363,9 +363,11 @@
 
       <div class="card" id="inspectItemsCard">
         <div class="card-head"><h2 id="inspectItemsHead">検査項目</h2><span class="note">公差内なら緑、範囲外は赤。列1〜Nはサンプル番号（横にスクロールできます）</span></div>
-        <div class="tbl-wrap">
+        <div class="tbl-wrap-head" id="itemsHeadWrap">
+          <table class="items"><thead><tr id="itemsHeadRow"></tr></thead></table>
+        </div>
+        <div class="tbl-wrap" id="itemsBodyWrap">
           <table class="items" id="itemsTable">
-            <thead><tr id="itemsHeadRow"></tr></thead>
             <tbody id="itemsBody"></tbody>
           </table>
         </div>
@@ -2463,6 +2465,15 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
     ['№','基準値','公差MAX','公差MIN','測定方法'].forEach(function(t){ var th = document.createElement('th'); th.textContent = t; headRow.appendChild(th); });
     for(var s=1; s<=sampleCount; s++){ var sh = document.createElement('th'); sh.textContent = s; headRow.appendChild(sh); }
   }
+  // 見出し行は本体の表（#itemsBodyWrap）とは別の表（#itemsHeadWrap）として独立させ、
+  // ページ本体のスクロールに対してCSS側でposition:stickyにしている（2026-12-06）。
+  // 本体を横にスクロールした時だけ、見出し側のscrollLeftを同じ値に合わせて追従させる
+  (function(){
+    var bodyWrap = document.getElementById('itemsBodyWrap');
+    var headWrap = document.getElementById('itemsHeadWrap');
+    if(!bodyWrap || !headWrap) return;
+    bodyWrap.addEventListener('scroll', function(){ headWrap.scrollLeft = bodyWrap.scrollLeft; });
+  })();
   // 実測値欄1マス分の<td>を作る。buildItemRow_（行を1から作る）・adjustSampleColumns_
   // （既存行に列を追加する）の両方から共通で使う
   function buildMeasCell_(item, sampleIndex, isGauge, fixedRemarkLabel, readOnly, prefill){
