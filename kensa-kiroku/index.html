@@ -2458,6 +2458,14 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
     }
     return null;
   }
+  // 備考の各セグメント（"/"区切り）から、FIXED_REMARK_LABELS_を含むものを取り除く
+  // （実測値1つ目の欄に固定表示される分は基準値欄に重複して出さないため）。
+  // セグメントがラベルと完全一致する場合だけでなく、「測定不可(A-A)」のようにラベルへ
+  // 文言が続く場合も対象にする必要があるため、fixedRemarkLabelFor_と同じ部分一致で判定する
+  // （2026-12-07、完全一致判定だったため「測定不可(A-A)」等が基準値欄に重複表示されていた不具合の修正）
+  function stripFixedRemarkLabels_(remarkText){
+    return (remarkText || '').split('/').filter(function(r){ return !fixedRemarkLabelFor_(r); }).join('/');
+  }
   // 円筒度・位置度・対称度・全振れの記号は字形が小さく見づらいので、表示専用のセル
   // （入力欄ではないのでHTMLを使える）では一回り大きく表示する
   function escHtml_(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
@@ -2535,7 +2543,7 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
     var tr = document.createElement('tr');
     tr.dataset.itemKey = String(item.id || item.no);
     applyToleranceDataset_(tr, item);
-    var baseRemark = (item.remark || '').split('/').filter(function(r){ return FIXED_REMARK_LABELS_.indexOf(r) < 0; }).join('/');
+    var baseRemark = stripFixedRemarkLabels_(item.remark);
     var baseDisplay = item.base + (baseRemark ? '　' + baseRemark : '');
     var noTd = document.createElement('td'); noTd.className = 'num'; noTd.textContent = item.no; tr.appendChild(noTd);
     [baseDisplay, item.max, item.min].forEach(function(v){
@@ -2560,7 +2568,7 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
   // 最新のテンプレート内容に更新する。実測値の入力欄（meas-cell側）には一切触れない
   function updateItemRowLabels_(tr, item){
     applyToleranceDataset_(tr, item);
-    var baseRemark = (item.remark || '').split('/').filter(function(r){ return FIXED_REMARK_LABELS_.indexOf(r) < 0; }).join('/');
+    var baseRemark = stripFixedRemarkLabels_(item.remark);
     var baseDisplay = item.base + (baseRemark ? '　' + baseRemark : '');
     var labelCells = tr.querySelectorAll('td.num');
     labelCells[0].textContent = item.no;
