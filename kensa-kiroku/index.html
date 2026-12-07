@@ -2458,13 +2458,17 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
     }
     return null;
   }
-  // 備考の各セグメント（"/"区切り）から、FIXED_REMARK_LABELS_を含むものを取り除く
-  // （実測値1つ目の欄に固定表示される分は基準値欄に重複して出さないため）。
-  // セグメントがラベルと完全一致する場合だけでなく、「測定不可(A-A)」のようにラベルへ
-  // 文言が続く場合も対象にする必要があるため、fixedRemarkLabelFor_と同じ部分一致で判定する
-  // （2026-12-07、完全一致判定だったため「測定不可(A-A)」等が基準値欄に重複表示されていた不具合の修正）
+  // 備考の各セグメント（"/"区切り）からFIXED_REMARK_LABELS_の文字列だけを取り除く
+  // （実測値1つ目の欄に固定表示される分は基準値欄に重複して出さないため）。ラベル部分だけを
+  // 削り、「測定不可(A-A)」の「(A-A)」のようなラベル以外の文言はそのまま残す。ラベルを
+  // 削った結果セグメントが空になった場合（ラベル単体だった場合）はそのセグメント自体を消す
+  // （2026-12-07、セグメントごと丸ごと消していたため「(A-A)」等の付記まで消えていた不具合の修正）
   function stripFixedRemarkLabels_(remarkText){
-    return (remarkText || '').split('/').filter(function(r){ return !fixedRemarkLabelFor_(r); }).join('/');
+    return (remarkText || '').split('/').map(function(seg){
+      var s = seg;
+      FIXED_REMARK_LABELS_.forEach(function(label){ s = s.split(label).join(''); });
+      return s;
+    }).filter(function(s){ return s !== ''; }).join('/');
   }
   // 円筒度・位置度・対称度・全振れの記号は字形が小さく見づらいので、表示専用のセル
   // （入力欄ではないのでHTMLを使える）では一回り大きく表示する
