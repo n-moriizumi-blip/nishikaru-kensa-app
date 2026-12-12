@@ -261,7 +261,7 @@ td.meas-cell.ng input.meas{border-color:var(--fail); color:var(--fail); font-wei
    ページ全体のスクロールには追従できなかった（2026-11-06時点の実装、全体を内側スクロール
    させる方式で回避していた）。見出し表と本体表の横スクロール位置はJSで同期する（index.html参照） */
 #inspectItemsCard .tbl-wrap-head{
-  position:sticky; top:0; z-index:5; overflow:hidden; background:var(--surface);
+  position:sticky; top:env(safe-area-inset-top, 0px); z-index:5; overflow:hidden; background:var(--surface);
   border:1px solid var(--border); border-bottom:none; border-radius:10px 10px 0 0;
   box-shadow:0 2px 6px rgba(28,20,8,.10);
 }
@@ -288,7 +288,7 @@ table.items th:nth-child(n+6), table.items td:nth-child(n+6){ width:60px }
 /* 検査入力の検査項目カードも同じ理由（.cardのoverflow:hiddenがposition:stickyを妨げる）で解除する。
    見出し行の縦固定表示のため（2026-11-06） */
 #inspectItemsCard{overflow:visible}
-.stickyToolbars{position:sticky; top:0; z-index:5; background:var(--surface); box-shadow:0 2px 6px rgba(28,20,8,.10); border-radius:12px 12px 0 0}
+.stickyToolbars{position:sticky; top:env(safe-area-inset-top, 0px); z-index:5; background:var(--surface); box-shadow:0 2px 6px rgba(28,20,8,.10); border-radius:12px 12px 0 0}
 .symToolbar{display:flex; flex-wrap:wrap; gap:6px; padding:12px 16px; border-bottom:1px solid var(--border)}
 .symGroup{display:flex; gap:4px; padding-right:10px; border-right:1px solid var(--border)}
 .symGroup:last-child{border-right:none}
