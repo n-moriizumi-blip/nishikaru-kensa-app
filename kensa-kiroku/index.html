@@ -1274,6 +1274,7 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
     minInput.addEventListener('input', function(){ tolAuto = false; });
     baseInput.addEventListener('blur', function(){
       if(!tolAuto) return;
+      if(baseInput.value.indexOf('°') >= 0){ maxInput.value = '+1°'; minInput.value = '-1°'; return; }
       if(tmplSkipAutoTol_(baseInput.value)) return;
       var fit = isoFitTolFromText_(baseInput.value);
       if(fit){ maxInput.value = fit.max; minInput.value = fit.min; return; }
@@ -2451,6 +2452,9 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
   // 備考の文字をそのまま固定表示する（編集不可）。新しい種類を増やす場合はここに足すだけでよい
   // （2026-11-06に測定不可・刃物形状を追加、2026-11-24に別紙参照を追加）
   var FIXED_REMARK_LABELS_ = ['測定不可', '刃物形状', '別紙参照'];
+  // 「(カット品)」はFIXED_REMARK_LABELS_と違い、実測値1つ目ではなく2つ目の欄に固定表示する
+  // （1つ目には実際の単品測定値を入れたいケースのため、2026-12-12）
+  var CUT_PRODUCT_LABEL_ = '(カット品)';
   function fixedRemarkLabelFor_(remarkText){
     var text = remarkText || '';
     for(var i=0; i<FIXED_REMARK_LABELS_.length; i++){
@@ -2458,15 +2462,16 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
     }
     return null;
   }
-  // 備考の各セグメント（"/"区切り）からFIXED_REMARK_LABELS_の文字列だけを取り除く
-  // （実測値1つ目の欄に固定表示される分は基準値欄に重複して出さないため）。ラベル部分だけを
+  // 備考の各セグメント（"/"区切り）からFIXED_REMARK_LABELS_・CUT_PRODUCT_LABEL_の文字列だけを
+  // 取り除く（実測値欄に固定表示される分は基準値欄に重複して出さないため）。ラベル部分だけを
   // 削り、「測定不可(A-A)」の「(A-A)」のようなラベル以外の文言はそのまま残す。ラベルを
   // 削った結果セグメントが空になった場合（ラベル単体だった場合）はそのセグメント自体を消す
   // （2026-12-07、セグメントごと丸ごと消していたため「(A-A)」等の付記まで消えていた不具合の修正）
   function stripFixedRemarkLabels_(remarkText){
+    var labels = FIXED_REMARK_LABELS_.concat([CUT_PRODUCT_LABEL_]);
     return (remarkText || '').split('/').map(function(seg){
       var s = seg;
-      FIXED_REMARK_LABELS_.forEach(function(label){ s = s.split(label).join(''); });
+      labels.forEach(function(label){ s = s.split(label).join(''); });
       return s;
     }).filter(function(s){ return s !== ''; }).join('/');
   }
@@ -2502,9 +2507,11 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
     var td = document.createElement('td'); td.className = 'meas-cell';
     var input = document.createElement('input'); input.className = 'meas'; input.placeholder = '—'; input.dataset.sample = sampleIndex;
     var pv = prefill && prefill[(item.id || item.no)+'_'+sampleIndex];
+    var cutProductFixed = String(item.remark || '').indexOf(CUT_PRODUCT_LABEL_) >= 0;
     // FIXED_REMARK_LABELS_の備考は実測値欄に固定表示するため、基準値欄側には重ねて出さない
     // （他の備考（(研磨前)等）はこれまで通り基準値欄に表示する、2026-11-06）
     if(fixedRemarkLabel && sampleIndex === 1){ input.value = fixedRemarkLabel; input.readOnly = true; input.dataset.fixedPass = '1'; }
+    else if(cutProductFixed && sampleIndex === 2){ input.value = CUT_PRODUCT_LABEL_; input.readOnly = true; input.dataset.fixedPass = '1'; }
     else if(pv){ input.value = pv; }
     else if(isGauge && sampleIndex === 1){ input.value = '通'; }
     else if(isGauge && sampleIndex === 2){ input.value = '止'; }
