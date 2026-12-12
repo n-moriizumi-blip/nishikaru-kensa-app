@@ -161,7 +161,6 @@
             <div>
               <input type="file" id="zubanSendAttachInput" accept="image/*,application/pdf" multiple hidden>
               <button type="button" class="btn btn-ghost btn-sm" id="zubanSendAttachBtn">📎 資料を添付</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="zubanSendAttachDriveBtn">📁 Googleドライブから選択</button>
               <span class="note" id="zubanSendAttachLabel" style="margin-left:8px"></span>
             </div>
             <div id="zubanSendAttachList" class="rlist"></div>
@@ -272,7 +271,6 @@
           <div>
             <input type="file" id="qlPhotoInput" accept="image/*,application/pdf" multiple hidden>
             <button type="button" class="btn btn-ghost btn-sm" id="qlPhotoBtn">📷 写真・PDFを添付</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="qlPhotoDriveBtn">📁 Googleドライブから選択</button>
             <span class="note" id="qlPhotoLabel" style="margin-left:8px"></span>
             <div id="qlPhotoThumbs" style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px"></div>
           </div>
@@ -354,7 +352,6 @@
           <div>
             <input type="file" id="certInput" accept="image/*,application/pdf" multiple hidden>
             <button type="button" class="btn btn-ghost btn-sm" id="certBtn">📎 成績書を添付</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="certDriveBtn">📁 Googleドライブから選択</button>
             <span class="note" id="certLabel" style="margin-left:8px"></span>
           </div>
           <div id="certList" class="rlist"></div>
@@ -1730,10 +1727,13 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
   // ドライブ上のファイルを選ばせ、ダウンロードしてFileオブジェクトにする。以後は
   // 端末から選んだファイルと全く同じ扱いで、既存のアップロード処理（リサイズ・Base64化・
   // アップロード）にそのまま渡せる
+  // QMSポータルのGoogleドライブ添付（zsDrivePick_）と同じ作り：マイドライブ／共有ドライブ／
+  // 共有アイテムの3タブ、社内ドメイン限定、トークンの期限管理、Googleドキュメント等はPDFに
+  // 変換してダウンロード（2026-12-12、QMSポータルにそろえる）
   var GOOGLE_APP_ID_ = '800178947678'; // OAuthクライアントIDの先頭（GCPプロジェクト番号）と同じ
   var PICKER_API_KEY_ = 'AIzaSyDcDs_2DqARNWnl4v1w8yI7P8_6pg-RmDs';
   var pickerLoaded_ = false, pickerLoadPromise_ = null;
-  var driveAccessToken_ = null, driveTokenClient_ = null;
+  var driveAccessToken_ = null, driveAccessTokenExp_ = 0, driveTokenClient_ = null;
   function ensurePickerLoaded_(){
     if(pickerLoaded_) return Promise.resolve();
     if(!pickerLoadPromise_){
@@ -1747,7 +1747,7 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
   // 「このアプリで選んだファイルだけ」扱える限定スコープ（drive.file）。初回だけGoogleの
   // 許可ポップアップが出る。ボタンのクリックから直接呼ぶ必要がある（ポップアップブロック対策）
   function ensureDriveAccessToken_(){
-    if(driveAccessToken_) return Promise.resolve(driveAccessToken_);
+    if(driveAccessToken_ && driveAccessTokenExp_ > Date.now()) return Promise.resolve(driveAccessToken_);
     return new Promise(function(resolve, reject){
       if(typeof google === 'undefined' || !google.accounts || !google.accounts.oauth2){
         reject(new Error('Googleログインの準備ができていません。少し待ってからお試しください。')); return;
@@ -1756,9 +1756,13 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
         driveTokenClient_ = google.accounts.oauth2.initTokenClient({
           client_id: '800178947678-t8c38lm8aqpjkgh1fli1s75vvhploue2.apps.googleusercontent.com',
           scope: 'https://www.googleapis.com/auth/drive.file',
+          hd: 'nishikaru.co.jp',
           callback: function(resp){
-            if(resp && resp.access_token){ driveAccessToken_ = resp.access_token; resolve(resp.access_token); }
-            else reject(new Error('Googleドライブへのアクセスが許可されませんでした'));
+            if(resp && resp.access_token){
+              driveAccessToken_ = resp.access_token;
+              driveAccessTokenExp_ = Date.now() + (Number(resp.expires_in) || 3000) * 1000 - 60000;
+              resolve(resp.access_token);
+            } else reject(new Error('Googleドライブへのアクセスが許可されませんでした'));
           },
           error_callback: function(){ reject(new Error('Googleドライブへのアクセスが許可されませんでした')); }
         });
@@ -1767,28 +1771,25 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
     });
   }
   // Pickerでファイルを選ばせ、選ばれたファイルをダウンロードしてFile配列で返す
-  // （キャンセル時はnullを返す）
+  // （キャンセル時はnullを返す）。Googleドキュメント等（application/vnd.google-apps.*）は
+  // そのままダウンロードできないためPDFに変換してから取得する
   function pickFromGoogleDrive_(){
     return Promise.all([ensurePickerLoaded_(), ensureDriveAccessToken_()]).then(function(r){
       var token = r[1];
       return new Promise(function(resolve){
-        var view = new google.picker.DocsView(google.picker.ViewId.DOCS)
-          .setIncludeFolders(true)
-          .setSelectFolderEnabled(false)
-          .setEnableDrives(true)
-          .setMimeTypes('image/png,image/jpeg,image/gif,image/webp,application/pdf');
+        var DV = function(){ return new google.picker.DocsView(google.picker.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false); };
+        var my = DV().setParent('root'); if(my.setLabel) my.setLabel('マイドライブ');
         var picker = new google.picker.PickerBuilder()
-          .setOAuthToken(token)
-          .setDeveloperKey(PICKER_API_KEY_)
-          .setAppId(GOOGLE_APP_ID_)
-          .addView(view)
-          .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+          .addView(my).addView(DV().setEnableDrives(true)).addView(DV().setOwnedByMe(false))
           .enableFeature(google.picker.Feature.SUPPORT_DRIVES)
+          .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+          .setOAuthToken(token).setDeveloperKey(PICKER_API_KEY_).setAppId(GOOGLE_APP_ID_).setLocale('ja')
+          .setTitle('添付するファイルを選ぶ')
           .setCallback(function(data){
             if(data.action === google.picker.Action.PICKED){
-              resolve(data.docs.map(function(d){ return { id: d.id, name: d.name, mimeType: d.mimeType }; }));
+              resolve(data.docs || []);
             } else if(data.action === google.picker.Action.CANCEL){
-              resolve(null);
+              resolve([]);
             }
           })
           .build();
@@ -1796,26 +1797,71 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
       });
     }).then(function(picked){
       if(!picked || !picked.length) return null;
-      return Promise.all(picked.map(function(f){
-        return fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?alt=media&supportsAllDrives=true', {
-          headers: { Authorization: 'Bearer ' + driveAccessToken_ }
-        }).then(function(r){
+      var token = driveAccessToken_;
+      return Promise.all(picked.map(function(doc){
+        var gdoc = /^application\/vnd\.google-apps\./.test(doc.mimeType || '');
+        var url = gdoc
+          ? 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(doc.id) + '/export?mimeType=application/pdf'
+          : 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(doc.id) + '?alt=media&supportsAllDrives=true';
+        return fetch(url, { headers: { Authorization: 'Bearer ' + token } }).then(function(r){
           if(!r.ok){
             return r.text().then(function(body){
-              throw new Error('ドライブからのダウンロードに失敗しました: ' + f.name + '（status ' + r.status + ': ' + body.slice(0,200) + '）');
+              throw new Error('ドライブから読み込めませんでした: ' + doc.name + '（status ' + r.status + ': ' + body.slice(0,200) + '）');
             });
           }
           return r.blob();
         }).then(function(blob){
-          return new File([blob], f.name, { type: blob.type || f.mimeType || 'application/octet-stream' });
+          return gdoc
+            ? new File([blob], doc.name + '.pdf', { type: 'application/pdf' })
+            : new File([blob], doc.name, { type: blob.type || doc.mimeType || 'application/octet-stream' });
         });
-      }));
+      })).then(function(files){
+        var ok = files.filter(function(f){ return /^image\//.test(f.type) || f.type === 'application/pdf'; });
+        if(ok.length < files.length) toast('添付できるのは写真・PDFです（' + (files.length - ok.length) + '件を除外しました）');
+        return ok.length ? ok : null;
+      });
+    });
+  }
+  // ＋ 添付：「このパソコンから」「Googleドライブから」を選べる小さなメニューを出す
+  // （QMSポータルのzsWireFiles_と同じ作り、ボタンの直下に出し下に空きが無ければ上に出す）
+  function closeAttachMenu_(){ var m = document.getElementById('attachMenu'); if(m) m.remove(); }
+  document.addEventListener('click', closeAttachMenu_);
+  window.addEventListener('scroll', closeAttachMenu_, true);
+  function wireAttachMenu_(btnId, inputId, onFiles, opts){
+    opts = opts || {};
+    var btn = document.getElementById(btnId);
+    var input = document.getElementById(inputId);
+    btn.addEventListener('click', function(e){
+      e.stopPropagation(); closeAttachMenu_();
+      var menu = document.createElement('div'); menu.id = 'attachMenu';
+      menu.style.cssText = 'position:fixed; z-index:200; background:var(--surface); border:1px solid var(--border-strong); border-radius:8px; box-shadow:var(--shadow); padding:6px; min-width:180px';
+      function item(label, onClick){
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+        b.style.cssText = 'display:block; width:100%; text-align:left; padding:8px 10px; font-size:12.5px; color:var(--ink); background:none; border:none; border-radius:6px; cursor:pointer; white-space:nowrap';
+        b.addEventListener('click', function(ev){ ev.stopPropagation(); closeAttachMenu_(); onClick(); });
+        menu.appendChild(b);
+      }
+      item('💻 このパソコンから', function(){
+        (opts.beforePC ? opts.beforePC() : Promise.resolve(true)).then(function(ok){ if(ok !== false) input.click(); }).catch(errToast);
+      });
+      item('📁 Googleドライブから', function(){
+        var filesPromise = pickFromGoogleDrive_();
+        var readyPromise = opts.beforeDrive ? opts.beforeDrive() : Promise.resolve(true);
+        Promise.all([filesPromise, readyPromise]).then(function(r){ if(r[1] !== false && r[0]) onFiles(r[0]); }).catch(errToast);
+      });
+      document.body.appendChild(menu);
+      var br = btn.getBoundingClientRect(), mh = menu.offsetHeight, mw = menu.offsetWidth;
+      var below = br.bottom + 4 + mh <= window.innerHeight - 8;
+      menu.style.top = Math.max(8, below ? br.bottom + 4 : br.top - 4 - mh) + 'px';
+      menu.style.left = Math.max(8, Math.min(br.left, window.innerWidth - mw - 8)) + 'px';
+    });
+    input.addEventListener('change', function(e){
+      var files = Array.prototype.slice.call(e.target.files || []);
+      e.target.value = '';
+      onFiles(files);
     });
   }
 
-  document.getElementById('qlPhotoBtn').addEventListener('click', function(){
-    document.getElementById('qlPhotoInput').click();
-  });
   // 図番ごとにフォルダ候補の確認は1回だけ行い、同じ記録追加セッション中は使い回す
   // （承認時と同じresolvePdfFolderChoices_を流用。選んだ内容は図番マスタに書き戻るため、
   // 次回以降はこのチェック自体が不要になる＝完全一致ですぐ進む）
@@ -1850,14 +1896,7 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
       return chain;
     }).then(function(){ label.textContent = ''; }).catch(function(err){ label.textContent = ''; errToast(err); });
   }
-  document.getElementById('qlPhotoInput').addEventListener('change', function(e){
-    var files = Array.prototype.slice.call(e.target.files || []);
-    e.target.value = '';
-    handleQlPhotoFiles_(files);
-  });
-  document.getElementById('qlPhotoDriveBtn').addEventListener('click', function(){
-    pickFromGoogleDrive_().then(function(files){ if(files) handleQlPhotoFiles_(files); }).catch(errToast);
-  });
+  wireAttachMenu_('qlPhotoBtn', 'qlPhotoInput', handleQlPhotoFiles_);
   document.getElementById('addQualityLog').addEventListener('click', function(){
     if(!qlForm.hidden && !state.editingQlId){ closeQlForm_(); return; }
     openQlForm_(null, '', false, '');
@@ -2018,11 +2057,15 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
     }
     document.getElementById('in_lotCount').value = qrLotQty;
     document.getElementById('in_sampleCount').value = sampleCount;
-    document.getElementById('in_lotNo').value = '';
+    // ロットNo./受注・客先番号は出荷仕様で「不要」に設定されている図番、処理・備考は
+    // 図番ページの初期値が未設定の場合、空欄のまま（記入漏れと紛らわしい）にせず
+    // 「／」を入れておく（2026-12-12）
+    var sp = info.shipping || {};
+    document.getElementById('in_lotNo').value = sp['ロットNo.の入力'] === '不要' ? '／' : '';
     document.getElementById('in_material').value = (info.material || '') + '(L/N.)';
-    document.getElementById('in_process').value = info.process || '';
-    document.getElementById('in_orderNo').value = '';
-    document.getElementById('in_note').value = info.defaultNote || '';
+    document.getElementById('in_process').value = info.process || '／';
+    document.getElementById('in_orderNo').value = sp['受注・客先番号の入力'] === '不要' ? '／' : '';
+    document.getElementById('in_note').value = info.defaultNote || '／';
     document.getElementById('viewPdfBtn').hidden = true;
     document.getElementById('viewSendAttachBtn').hidden = true;
     defaultInspector_();
@@ -2256,25 +2299,8 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
       return chain;
     }).then(function(){ label.textContent = ''; }).catch(function(err){ label.textContent = ''; errToast(err); });
   }
-  document.getElementById('certBtn').addEventListener('click', function(){
-    if(!state.inspect) return;
-    ensureInspectRecordId_().then(function(){ document.getElementById('certInput').click(); }).catch(errToast);
-  });
-  document.getElementById('certInput').addEventListener('change', function(e){
-    var files = Array.prototype.slice.call(e.target.files || []);
-    e.target.value = '';
-    handleCertFiles_(files);
-  });
-  document.getElementById('certDriveBtn').addEventListener('click', function(){
-    if(!state.inspect) return;
-    // Googleの許可ポップアップがブロックされないよう、ドライブの選択はクリック直後に
-    // 同期的に始める（記録IDの確保はネットワーク呼び出しを挟むため並行して進める）
-    var filesPromise = pickFromGoogleDrive_();
-    var recordIdPromise = ensureInspectRecordId_();
-    Promise.all([filesPromise, recordIdPromise]).then(function(r){
-      if(r[0]) handleCertFiles_(r[0]);
-    }).catch(errToast);
-  });
+  function certAttachReady_(){ return state.inspect ? ensureInspectRecordId_() : Promise.resolve(false); }
+  wireAttachMenu_('certBtn', 'certInput', handleCertFiles_, { beforePC: certAttachReady_, beforeDrive: certAttachReady_ });
 
   /* ---------- 図番資料（備考の参考資料・送付資料、2026-11-09） ---------- */
   // editable=trueのときだけ🗑削除ボタンを付ける（テンプレート編集画面用。検査入力画面・
@@ -2343,24 +2369,15 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
     }).then(function(){ label.textContent = ''; loadZubanAttachCardsForTemplate_(zuban); })
       .catch(function(err){ label.textContent = ''; errToast(err); });
   }
-  document.getElementById('zubanSendAttachBtn').addEventListener('click', function(){
-    if(!document.getElementById('newZubanNo').value.trim()){ toast('先に図番を入力・保存してください'); return; }
-    document.getElementById('zubanSendAttachInput').click();
-  });
-  document.getElementById('zubanSendAttachInput').addEventListener('change', function(e){
-    var files = Array.prototype.slice.call(e.target.files || []);
-    e.target.value = '';
+  function zubanSendAttachReady_(){
+    if(!document.getElementById('newZubanNo').value.trim()){ toast('先に図番を入力・保存してください'); return Promise.resolve(false); }
+    return Promise.resolve(true);
+  }
+  wireAttachMenu_('zubanSendAttachBtn', 'zubanSendAttachInput', function(files){
     var zuban = document.getElementById('newZubanNo').value.trim();
     if(!files.length || !zuban) return;
     uploadZubanAttachFiles_(zuban, '送付資料', files, 'zubanSendAttachLabel');
-  });
-  document.getElementById('zubanSendAttachDriveBtn').addEventListener('click', function(){
-    var zuban = document.getElementById('newZubanNo').value.trim();
-    if(!zuban){ toast('先に図番を入力・保存してください'); return; }
-    pickFromGoogleDrive_().then(function(files){
-      if(files) uploadZubanAttachFiles_(zuban, '送付資料', files, 'zubanSendAttachLabel');
-    }).catch(errToast);
-  });
+  }, { beforePC: zubanSendAttachReady_, beforeDrive: zubanSendAttachReady_ });
   function setInspectMode_(mode, record){
     var editable = (mode === 'edit' || mode === 'new');
     state.inspectEditable = editable;
