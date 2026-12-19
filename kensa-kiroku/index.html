@@ -1365,6 +1365,33 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
   document.getElementById('tmplItemsBody').addEventListener('focusin', function(e){
     if(e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') lastFocusedInput = e.target;
   });
+  // PCのキーボード操作：検査入力画面と同じく、Enter/↓で下のセルへ、↑で上のセルへ、
+  // ←→は入力欄の端にカーソルがあるときだけ隣のセルへ（2026-12-19）
+  document.getElementById('tmplItemsBody').addEventListener('keydown', function(e){
+    var tag = e.target.tagName;
+    if(tag !== 'INPUT' && tag !== 'TEXTAREA') return;
+    var key = e.key;
+    var td = e.target.closest('td');
+    if(!td || td.classList.contains('tno') || td.classList.contains('tmplActions')) return;
+    var tr = td.parentElement;
+    var cellIndex = Array.prototype.indexOf.call(tr.children, td);
+    var targetTr = null, targetTd = null;
+    if(key === 'Enter'){ e.preventDefault(); targetTr = tr.nextElementSibling; }
+    else if(key === 'ArrowDown'){ targetTr = tr.nextElementSibling; }
+    else if(key === 'ArrowUp'){ targetTr = tr.previousElementSibling; }
+    else if(key === 'ArrowLeft'){
+      if(e.target.selectionStart !== 0) return;
+      targetTd = td.previousElementSibling;
+    } else if(key === 'ArrowRight'){
+      if(e.target.selectionEnd !== e.target.value.length) return;
+      targetTd = td.nextElementSibling;
+    } else { return; }
+    if(targetTr) targetTd = targetTr.children[cellIndex];
+    if(targetTd){
+      var next = targetTd.querySelector('input, textarea');
+      if(next){ e.preventDefault(); next.focus(); next.select(); }
+    }
+  });
   function insertAtCursor(input, text){
     var start = input.selectionStart, end = input.selectionEnd;
     if(start == null){ input.value += text; }
@@ -2719,7 +2746,7 @@ setInterval(function(){ try { google.accounts.id.prompt(); } catch(e){} }, 45 * 
         // 「OK」「NG」（大文字小文字問わず）はそのまま合格・不合格として扱う(2026-11-05追加)。
         // 数値の公差と違って基準値(hasBase)の有無を問わない
         var upper = s.toUpperCase();
-        if(upper === 'OK'){ td.classList.add('pass'); filled++; return; }
+        if(upper === 'OK' || s === '全数OK'){ td.classList.add('pass'); filled++; return; }
         if(upper === 'NG'){ td.classList.add('ng'); filled++; ngCount++; return; }
         // 幾何公差・面粗さ（公差MAX/MINが空欄で、基準値欄の記号から許容値が取れる項目）は
         // 0〜許容値の範囲で合否判定する（2026-11-25追加）
